@@ -1,0 +1,31 @@
+# Other work and starter material
+/claude-assignment/
+/ai-context/
+/.github/
+/finalAssignment_GPT/
+/finalAssignment_GPT.zip
+/finalAssignment_musicDataset/
+/finalAssignment_musicDataset.zip
+/declaration.pdf
+/declaration.docx
+
+# Local and Python-generated files
+.DS_Store
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.ipynb_checkpoints/
+
+# Report figures and personal notes
+/manon-assignment/report/figures/
+/manon-assignment/report/notes.*
+
+# LaTeX build files; keep report.tex and report.pdf
+/manon-assignment/report/*.aux
+/manon-assignment/report/*.log
+/manon-assignment/report/*.out
+/manon-assignment/report/*.fls
+/manon-assignment/report/*.fdb_latexmk
+/manon-assignment/report/*.synctex.gz
+/manon-assignment/report/*.toc

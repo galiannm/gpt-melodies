@@ -1,0 +1,97 @@
+\documentclass[10pt]{article}
+
+\usepackage[a4paper,margin=2.5cm]{geometry}
+\usepackage{graphicx}
+\usepackage{amsmath}
+\usepackage{listings}
+\usepackage{xcolor}
+\usepackage[colorlinks=true,linkcolor=blue,urlcolor=blue,citecolor=blue]{hyperref}
+\usepackage{caption}
+\usepackage{placeins}
+\usepackage{tikz}
+\usetikzlibrary{positioning, arrows.meta}
+
+\lstset{
+    basicstyle=\ttfamily\footnotesize,
+    breaklines=true,
+    frame=single,
+    numbers=left,
+    numberstyle=\tiny,
+    language=Python,
+    columns=fullflexible,
+    keywordstyle=\color{blue}\bfseries,
+    commentstyle=\color{green!40!black}\itshape,
+    stringstyle=\color{orange!70!black},
+    showstringspaces=false,
+    keepspaces=true
+}
+
+\title{CSU44061 Machine Learning \\ Final Assignment: GPT for Melodies}
+\author{Manon Yiqin Galian Ng \\ 23375206}
+\date{}
+
+\begin{document}
+
+\maketitle
+
+% Max 8 pages excluding appendices.
+
+\section{Dataset and Augmentation}
+% (10 marks) Explore the dataset, discuss suitability, motivate and implement augmentations.
+
+NOTES:
+- og -> includes space
+     -> ~365 lines
+     -> 173,430 Musical symbols
+     -> 13 Unique musical symbols
+- aug -> doesnt include space
+      -> ~1825 lines
+      -> 708,330 Musical symbols
+      -> 13 Unique musical symbols
+
+* **Augmentation and key coverage**
+  * 365 original melodies $× 5$ transpositions $= 1,825$ augmented melodies.
+  * Shifts used: $+1, +2, +3, +4$ and $+5$ semitones.
+  * No zero shift: the original transposition is excluded.
+  * Covers 5 of 12 possible transpositions per melody; 6 if both datasets are combined.
+
+* **Pitch balance**
+  * Each melody appears in five different transpositions, spreading notes across pitch classes.
+  * This makes pitch frequencies more balanced.
+  * Rest compression separately explains the reduction in `R` frequency.
+
+* **Jump analysis**
+  * Both datasets have identical pitch-class distance distributions: transposition preserves these distances.
+  * About 32\% of consecutive note pairs share the same pitch class.
+  * About 32\% have a distance of two semitones.
+  * Six-semitone distances—the tritone—are rare: approximately 0.18\%.
+
+* **Limitations**
+  * Octave information is lost, so actual leap sizes and direction cannot be recovered.
+  * For example, $+5$ and $-7$ semitones produce the same pitch class change.
+  * Distances are folded to $0–6$ semitones.
+  * A distance of zero means the same pitch class, potentially in different octaves.
+  * These results describe pitch-class movement rather than proving that actual melodic leaps are small.
+
+\section{Evaluation Strategy}
+% (10 marks) Metrics, planned comparisons, what they tell us about success.
+
+\section{Model Architecture}
+% (15 marks) Possible strategies, chosen changes and why. Diagram highlighting changes vs the original GPT.
+
+\section{Evaluation}
+% (25 marks) Numerical evidence for architecture choices, hyperparameter tuning (which matter most),
+% optimal configuration, selected prompt/output examples.
+
+\section{What the Model Has Learnt}
+% (20 marks) Numerical investigation + discussion (e.g. timing, pitch, year of composition).
+
+\appendix
+
+\section{Prompt--Output Examples}
+% Brief selection for your models, showing strengths and weaknesses.
+
+\section{Code}
+% \lstinputlisting{../code/gpt.py}
+
+\end{document}
