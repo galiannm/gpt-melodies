@@ -29,3 +29,5 @@ venv/
 /manon-assignment/report/*.fdb_latexmk
 /manon-assignment/report/*.synctex.gz
 /manon-assignment/report/*.toc
+
+Claude.md

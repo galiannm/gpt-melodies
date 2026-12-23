@@ -3,6 +3,7 @@ from collections import Counter
 from statistics import median
 import matplotlib.pyplot as plt
 
+
 DATASET_PATH = Path(__file__).resolve().parents[2] / 'finalAssignment_musicDataset' 
 FIGURE_PATH = '../report/figures/'
 
@@ -10,15 +11,18 @@ Path(FIGURE_PATH).mkdir(parents=True, exist_ok=True)
 
 input_melodies_path = DATASET_PATH / 'inputMelodies.txt'
 input_melodies_aug_path = DATASET_PATH / 'inputMelodiesAugmented.txt'
+input_melodies_aug_further_path = 'data/inputMelodiesAugmentedFurther.txt'
 
 dataset = {
     'Input Melodies': input_melodies_path,
-    'Input Melodies Augmented': input_melodies_aug_path
+    'Input Melodies Augmented': input_melodies_aug_path,
+    'Input Melodies Augmented Further': input_melodies_aug_further_path
 }
 
 colours = {
-    "Input Melodies": "skyblue",
-    "Input Melodies Augmented": "plum"
+    "Input Melodies": "plum",
+    "Input Melodies Augmented": "skyblue",
+    "Input Melodies Augmented Further": "lightpink"
 }
 
 def inspect_data(title, text):
@@ -47,13 +51,17 @@ def plot_note_frequencies(text, name):
     total = sum(counts.values())
     percentages = [100 * counts[n] / total for n in notes]
 
-    plt.bar(list(notes), percentages, alpha=0.5, color=colours[name])
+    plt.plot(list(notes), percentages, "o-",color=colours[name], label=name)
     plt.title("Symbol frequencies")
     plt.xlabel("Musical symbol")
     plt.ylabel("Frequency (%)")
     plt.legend(fontsize=8)
 
 def inspect_melody_lengths(text, name):
+    # same as Input Melodies Augmented, so omit this for clarity
+    if name == "Input Melodies Augmented Further":
+        return
+    
     lengths = [
         len(''.join(line.split()))
         for line in text.splitlines()
@@ -64,7 +72,8 @@ def inspect_melody_lengths(text, name):
     print("Median melody length:", median(lengths))
     print("Longest melody:", max(lengths))
 
-    plt.hist(lengths, color=colours[name], alpha=0.5, bins=range(0, 1000, 100), density=True)
+    plt.hist(lengths, bins=range(0, 1401, 100), density=True,
+            histtype="step", linewidth=2, color=colours[name], label=name)
     plt.title("Melody lengths")
     plt.xlabel("Length (musical symbols)")
     plt.ylabel("Density")
@@ -85,7 +94,7 @@ def plot_note_jumps(text, name):
     counts = Counter(jumps)
     percentages = [100 * counts[i] / len(jumps) for i in range(7)]
 
-    plt.bar(range(7), percentages, alpha=0.5, color=colours[name])
+    plt.bar(range(7), percentages, alpha=0.5, color=colours[name], label="All three datasets")
     plt.xticks(range(7))
     plt.xlabel("Distance (semitones)")
     plt.ylabel("Frequency (%)")
@@ -107,7 +116,8 @@ for name, path in dataset.items():
     inspect_melody_lengths(text, name)
 
     plt.subplot(1, 3, 3)
-    plot_note_jumps(text, name)
+    if name == "Input Melodies": # same for all so only plot 1
+        plot_note_jumps(text, name)
 
     print('----------')
 

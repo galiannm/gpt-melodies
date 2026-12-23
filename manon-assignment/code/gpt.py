@@ -1,49 +1,93 @@
-import pathlib as Path
 import torch
 import torch.nn as nn
 from torch.nn import functional as F
 
+from pathlib import Path
+import pandas as pd
+import random
+import time
+
+from data_augmentation import augment_data
+
 # constants
-DATASET_PATH = Path(__file__).resolve().parents[2] / 'finalAssignment_musicDataset' 
+DATASET_PATH = Path(__file__).resolve().parent / "data"
 
-# hyperparameters
-batch_size = 64 # how many independent sequences will we process in parallel?
-block_size = 256 # what is the maximum context length for predictions?
-max_iters = 5000
-eval_interval = 500
-learning_rate = 3e-4
-device = 'cuda' if torch.cuda.is_available() else 'cpu'
+Path(DATASET_PATH).mkdir(exist_ok=True)
+
+device = 'cuda' if torch.cuda.is_available() else 'mps' if torch.backends.mps.is_available() else 'cpu'
 eval_iters = 200
-n_embd = 384
-n_head = 6
-n_layer = 6
-dropout = 0.2
 
-torch.manual_seed(1337)
+# starter configuration
+CONFIGS = {
+    "starter": dict(
+        batch_size=64, block_size=256, max_iters=5000,
+        eval_interval=500, learning_rate=3e-4,
+        n_embd=384, n_head=6, n_layer=6, dropout=0.2,
+    )
+}
+
+# testing other model size
+CONFIGS["extra_small"] = {
+    **CONFIGS["starter"], "max_iters":1000, "eval_interval":100, "n_embd": 96, "n_layer": 2
+}
+CONFIGS["small"] = {
+    **CONFIGS["starter"], "n_embd": 96, "n_layer": 2
+}
+CONFIGS["medium"] = {
+    **CONFIGS["starter"], "n_embd": 192, "n_layer": 4
+}
+CONFIGS["large"] = {
+    **CONFIGS["starter"], "n_embd": 288, "n_layer": 4
+}
+CONFIGS["extra_large"] = {
+    **CONFIGS["starter"], "n_embd": 312, "n_layer": 6
+}
+
+def set_config(config):
+    global batch_size, block_size, max_iters, eval_interval, learning_rate
+    global n_embd, n_head, n_layer, dropout
+
+    batch_size = config["batch_size"]
+    block_size = config["block_size"]
+    max_iters = config["max_iters"]
+    eval_interval = config["eval_interval"]
+    learning_rate = config["learning_rate"]
+    n_embd = config["n_embd"]
+    n_head = config["n_head"]
+    n_layer = config["n_layer"]
+    dropout = config["dropout"]
+
+set_config(CONFIGS["starter"])
+
 # ------------
-
 def load_data(filename):
-    with open(filename, 'r', encoding='utf-8') as f:
-        text = f.read()
+    files = [DATASET_PATH / f"{name}.txt" for name in ("train", "val", "test")]
 
-    # here are all the unique characters that occur in this text
-    chars = sorted(list(set(text)))
+    if not all(file.exists() for file in files):
+        songs = Path(filename).read_text(encoding="utf-8").splitlines(keepends=True)
+        random.seed(0)
+        random.shuffle(songs)
+
+        train_end = int(0.8 * len(songs))
+        val_end = int(0.9 * len(songs))
+        splits = (songs[:train_end], songs[train_end:val_end], songs[val_end:])
+
+        for file, split in zip(files, splits):
+            file.write_text(augment_data(''.join(split)), encoding="utf-8")
+
+    texts = [file.read_text(encoding="utf-8") for file in files]
+    text = ''.join(texts)
+
+    chars = sorted(set(text))
     vocab_size = len(chars)
+    stoi = {ch: i for i, ch in enumerate(chars)}
+    encode = lambda s: [stoi[c] for c in s]
+    decode = lambda ids: ''.join(chars[i] for i in ids)
 
-    # create a mapping from characters to integers
-    stoi = { ch:i for i,ch in enumerate(chars) }
-    itos = { i:ch for i,ch in enumerate(chars) }
-    encode = lambda s: [stoi[c] for c in s] # encoder: take a string, output a list of integers
-    decode = lambda l: ''.join([itos[i] for i in l]) # decoder: take a list of integers, output a string
+    train_data, val_data, test_data = [torch.tensor(encode(t), dtype=torch.long) for t in texts]
+    return train_data, val_data, test_data, vocab_size, encode, decode, text
 
-    # Train and test splits
-    data = torch.tensor(encode(text), dtype=torch.long)
-    n = int(0.9*len(data)) # first 90% will be train, rest val
-    train_data = data[:n]
-    val_data = data[n:]
-
-    return train_data, val_data, vocab_size, encode, decode, text
-
+# ------------
 # data loading
 def get_batch(split):
     # generate a small batch of data of inputs x and targets y
@@ -55,7 +99,7 @@ def get_batch(split):
     return x, y
 
 @torch.no_grad()
-def estimate_loss():
+def estimate_loss(model):
     out = {}
     model.eval()
     for split in ['train', 'val']:
@@ -202,43 +246,111 @@ class GPTLanguageModel(nn.Module):
             idx = torch.cat((idx, idx_next), dim=1) # (B, T+1)
         return idx
 
+# dataset path
 input_melodies_path = DATASET_PATH / 'inputMelodies.txt'
-input_melodies_aug_path = DATASET_PATH / 'inputMelodiesAugmented.txt'
 
-dataset = {
-    'Input Melodies': input_melodies_path,
-    'Input Melodies Augmented': input_melodies_aug_path
-}
+# split data
+train_data, val_data, test_data, vocab_size, encode, decode, text = load_data(input_melodies_path)
 
-train_data, val_data, vocab_size, encode, decode, text = load_data(dataset['Input Melodies'])
-training_text = decode(train_data.tolist())
-known_chars = set(training_text)
+@torch.no_grad()
+def evaluate(model, split):
+    data = {"train": train_data, "val": val_data, "test": test_data}[split]
+    was_training = model.training
+    model.eval()
+    total = 0.0
 
-# model = GPTLanguageModel()
-# m = model.to(device)
-# # print the number of parameters in the model
-# print(sum(p.numel() for p in m.parameters())/1e6, 'M parameters')
+    for start in range(0, len(data) - 1, block_size):
+        chunk = data[start:start + block_size + 1].to(device)
+        x = chunk[:-1].unsqueeze(0)
+        y = chunk[1:].unsqueeze(0)
+        _, loss = model(x, y)
+        total += loss.item() * y.numel()
 
-# # create a PyTorch optimizer
-# optimizer = torch.optim.AdamW(model.parameters(), lr=learning_rate)
+    model.train(was_training)
+    return total / (len(data) - 1)
 
-# for iter in range(max_iters):
+def train_model():
 
-#     # every once in a while evaluate the loss on train and val sets
-#     if iter % eval_interval == 0 or iter == max_iters - 1:
-#         losses = estimate_loss()
-#         print(f"step {iter}: train loss {losses['train']:.4f}, val loss {losses['val']:.4f}")
+    folder = Path(__file__).resolve().parent / "models" / run_name
+    folder.mkdir(parents=True, exist_ok=True)
+    curve = []
+    started = time.perf_counter()
 
-#     # sample a batch of data
-#     xb, yb = get_batch('train')
+    # TODO CHECK above
+        # 
+        # #
 
-#     # evaluate the loss
-#     logits, loss = model(xb, yb)
-#     optimizer.zero_grad(set_to_none=True)
-#     loss.backward()
-#     optimizer.step()
+    torch.manual_seed(1337)
 
-# # generate from the model
-# context = torch.zeros((1, 1), dtype=torch.long, device=device)
-# print(decode(m.generate(context, max_new_tokens=500)[0].tolist()))
-# #open('more.txt', 'w').write(decode(m.generate(context, max_new_tokens=10000)[0].tolist()))
+    model = GPTLanguageModel().to(device)
+    optimizer = torch.optim.AdamW(model.parameters(), lr=learning_rate)
+
+    print(f"Run: {run_name}")
+    print("Parameters:", sum(p.numel() for p in model.parameters()))
+
+    for step in range(max_iters):
+        x, y = get_batch("train")
+        _, loss = model(x, y)
+
+        optimizer.zero_grad(set_to_none=True)
+        loss.backward()
+        optimizer.step()
+
+        if (step + 1) % eval_interval == 0 or step == max_iters - 1:
+            losses = estimate_loss(model)
+            print(
+                f"Step {step + 1}: "
+                f"train {losses['train']:.4f}, "
+                f"val {losses['val']:.4f}"
+            )
+
+            curve.append({
+                "step": step + 1,
+                "train_loss": float(losses["train"]),
+                "val_loss": float(losses["val"]),
+            })
+            pd.DataFrame(curve).to_csv(folder / "curve.csv", index=False)
+            torch.save(model.state_dict(), folder / "weights.pth")
+
+    seconds = time.perf_counter() - started
+    final = {f"{s}_loss": evaluate(model, s) for s in ("train", "val", "test")}
+
+    row = {
+        "run": run_name,
+        **config,
+        "parameters": sum(p.numel() for p in model.parameters()),
+        "training_seconds": seconds,
+        **final,
+    }
+    results_file = folder.parent / "results.csv"
+    pd.DataFrame([row]).to_csv(
+        results_file, mode="a", header=not results_file.exists(), index=False
+    )
+
+    model.eval()
+    with torch.no_grad():
+        prompt = torch.tensor([encode("\n")], dtype=torch.long, device=device)
+        samples = [
+            decode(model.generate(prompt, 200)[0].tolist())
+            for _ in range(3)
+        ]
+    (folder / "samples.txt").write_text("\n\n".join(samples), encoding="utf-8")
+
+    return final["val_loss"]
+
+
+RUNS = ["starter", "extra_small", "small", "medium", "large", "extra_large"]
+# RUNS = ["extra_small"]
+if __name__ == "__main__":
+    torch.manual_seed(1337)
+
+    results = {}
+
+    for run_name in RUNS:
+        config = CONFIGS[run_name]
+        set_config(config)
+        results[run_name] = train_model()
+
+    print("\nFinal validation losses:")
+    for name, loss in results.items():
+        print(f"{name}: {loss:.4f}")

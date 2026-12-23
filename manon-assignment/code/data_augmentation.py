@@ -1,26 +1,16 @@
 # -*- coding: utf-8 -*-
 """
-Created on Mon Aug 26 16:06:10 2024
+Copy of augmentMidiTranslations.py created by Giovanni Di Liberto
 
-@author: Giovanni Di Liberto
-See description in the assignment instructions.
+The original file transposes the data up to +5 and omits the original key 
+This code add the original key and transposes to +11
 """
+from pathlib import Path
 
-# Define the note dictionary
-NOTE_FREQUENCIES = {
-    'C': 261.63,
-    'c': 277.18,  # C#
-    'D': 293.66,
-    'd': 311.13,  # D#
-    'E': 329.63,
-    'F': 349.23,
-    'f': 369.99,  # F#
-    'G': 392.00,
-    'g': 415.30,  # G#
-    'A': 440.00,
-    'a': 466.16,  # A#
-    'B': 493.88,
-}
+DATASET_PATH = Path(__file__).resolve().parents[2] / 'finalAssignment_musicDataset' 
+OUTPUT_PATH = Path(__file__).resolve().parent / "data"
+
+Path(OUTPUT_PATH).mkdir(parents=True, exist_ok=True)
 
 # List of notes in order
 NOTES = ['C', 'c', 'D', 'd', 'E', 'F', 'f', 'G', 'g', 'A', 'a', 'B']
@@ -36,30 +26,23 @@ def translate_notes(notes, shift):
             translated_notes.append(note)  # Keep the character as is if it's not a note
     return ''.join(translated_notes)
 
-# Example usage
-#input_notes = "CDE"
-#shift = 1
-#output_notes = translate_notes(input_notes, shift)
-#print(output_notes)  # Output: cdF
+def augment_data(data):
+    songs = data.splitlines()
+    augmented = []
 
+    for shift in range(len(NOTES)):
+        for melody in songs:
+            seq = ''.join(melody.split())
+            seq = [
+                note for i, note in enumerate(seq)
+                if not (note == 'R' and i > 0 and seq[i - 1] == 'R')
+            ]
+            augmented.append(translate_notes(''.join(seq), shift))
 
-# Load the input file
-with open('inputMelodies.txt', 'r') as file:
-    input_melodies = file.readlines()
+    return '\n'.join(augmented) + '\n'
 
-# Apply 5 different translations and save the results
-shifts = [1, 2, 3, 4, 5]
-augmented_melodies = []
-
-for shift in shifts:
-    for melody in input_melodies:
-        augmented_melodies.append(translate_notes(melody.strip(), shift))
-
-# Save the augmented melodies to a new file
-with open('inputMelodiesAugmented.txt', 'w') as file:
-    for melody in augmented_melodies:
-        file.write(melody + '\n')
-
-print("The augmented melodies have been saved to inputMelodiesAugmented.txt")
-
-
+if __name__ == "__main__":
+    text = (DATASET_PATH / "inputMelodies.txt").read_text(encoding="utf-8")
+    output = Path(OUTPUT_PATH) / "inputMelodiesAugmentedFurther.txt"
+    output.write_text(augment_data(text), encoding="utf-8")
+    print(f"Saved to {output}")

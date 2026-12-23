@@ -1,0 +1,9 @@
+{
+  "permissions": {
+    "deny": [
+      "Edit(/manon-assignment/code/**)",
+      "Edit(/manon-assignment/report/report.tex)",
+      "Edit(/manon-assignment/report/figures/**)"
+    ]
+  }
+}
