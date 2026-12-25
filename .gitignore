@@ -20,6 +20,9 @@ venv/
 # Report figures and personal notes
 /manon-assignment/report/figures/
 /manon-assignment/report/notes.*
+/manon-assignment/models/
+/manon-assignment/code/models/
+/manon-assignment/models.zip
 
 # LaTeX build files; keep report.tex and report.pdf
 /manon-assignment/report/*.aux

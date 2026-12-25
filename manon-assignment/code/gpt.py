@@ -9,10 +9,11 @@ import time
 
 from data_augmentation import augment_data
 
-# constants
 DATASET_PATH = Path(__file__).resolve().parent / "data"
-
 Path(DATASET_PATH).mkdir(exist_ok=True)
+
+MODEL_OUTPUT_PATH = Path(__file__).resolve().parent / "models"
+Path(MODEL_OUTPUT_PATH).mkdir(parents=True, exist_ok=True)
 
 device = 'cuda' if torch.cuda.is_available() else 'mps' if torch.backends.mps.is_available() else 'cpu'
 eval_iters = 200
@@ -27,9 +28,7 @@ CONFIGS = {
 }
 
 # testing other model size
-CONFIGS["extra_small"] = {
-    **CONFIGS["starter"], "max_iters":1000, "eval_interval":100, "n_embd": 96, "n_layer": 2
-}
+# tests how much capacity the model needs
 CONFIGS["small"] = {
     **CONFIGS["starter"], "n_embd": 96, "n_layer": 2
 }
@@ -42,6 +41,34 @@ CONFIGS["large"] = {
 CONFIGS["extra_large"] = {
     **CONFIGS["starter"], "n_embd": 312, "n_layer": 6
 }
+
+# test different block / batch size
+# tests how much context the model needs
+CONFIGS["medium_block32"] = {
+    **CONFIGS["medium"], "block_size": 32, "batch_size": 512
+}
+CONFIGS["medium_block64"] = {
+    **CONFIGS["medium"], "block_size": 64, "batch_size": 256
+}
+CONFIGS["medium_block128"] = {
+    **CONFIGS["medium"], "block_size": 128, "batch_size": 128
+}
+CONFIGS["medium_block512"] = {
+    **CONFIGS["medium"], "block_size": 512, "batch_size": 32
+}
+
+# test different hyperparameters
+CONFIGS["m_b512_lr_1e-3"] = {**CONFIGS["medium_block512"], "learning_rate": 1e-3}
+
+CONFIGS["m_b512_drop_03"] = {**CONFIGS["m_b512_lr_1e-3"], "dropout": 0.3}
+CONFIGS["m_b512_drop_01"] = {**CONFIGS["m_b512_lr_1e-3"], "dropout": 0.1}
+
+CONFIGS["m_b512_heads_1"] = {**CONFIGS["m_b512_lr_1e-3"], "n_head": 1}
+CONFIGS["m_b512_heads_12"] = {**CONFIGS["m_b512_lr_1e-3"], "n_head": 12}
+
+# final
+CONFIGS["long_m_b512_lr_1e-3"] = {**CONFIGS["m_b512_lr_1e-3"], "max_iters": 10000}
+CONFIGS["long_m_b512_drop_01"] = {**CONFIGS["m_b512_drop_01"], "max_iters": 10000}
 
 def set_config(config):
     global batch_size, block_size, max_iters, eval_interval, learning_rate
@@ -270,15 +297,14 @@ def evaluate(model, split):
     return total / (len(data) - 1)
 
 def train_model():
-
-    folder = Path(__file__).resolve().parent / "models" / run_name
+    folder = MODEL_OUTPUT_PATH / run_name
     folder.mkdir(parents=True, exist_ok=True)
+
     curve = []
     started = time.perf_counter()
 
-    # TODO CHECK above
-        # 
-        # #
+    best_val = float("inf")
+    best_step = 0
 
     torch.manual_seed(1337)
 
@@ -298,6 +324,7 @@ def train_model():
 
         if (step + 1) % eval_interval == 0 or step == max_iters - 1:
             losses = estimate_loss(model)
+            losses["val"] = evaluate(model, "val")
             print(
                 f"Step {step + 1}: "
                 f"train {losses['train']:.4f}, "
@@ -309,10 +336,16 @@ def train_model():
                 "train_loss": float(losses["train"]),
                 "val_loss": float(losses["val"]),
             })
+
             pd.DataFrame(curve).to_csv(folder / "curve.csv", index=False)
-            torch.save(model.state_dict(), folder / "weights.pth")
+            val_loss = float(losses["val"])
+            if val_loss < best_val:
+                best_val = val_loss
+                best_step = step + 1
+                torch.save(model.state_dict(), folder / "weights.pth")
 
     seconds = time.perf_counter() - started
+    model.load_state_dict(torch.load(folder / "weights.pth", map_location=device, weights_only=True))
     final = {f"{s}_loss": evaluate(model, s) for s in ("train", "val", "test")}
 
     row = {
@@ -321,8 +354,9 @@ def train_model():
         "parameters": sum(p.numel() for p in model.parameters()),
         "training_seconds": seconds,
         **final,
+        "best_step": best_step
     }
-    results_file = folder.parent / "results.csv"
+    results_file = MODEL_OUTPUT_PATH / "results.csv"
     pd.DataFrame([row]).to_csv(
         results_file, mode="a", header=not results_file.exists(), index=False
     )
@@ -339,11 +373,14 @@ def train_model():
     return final["val_loss"]
 
 
-RUNS = ["starter", "extra_small", "small", "medium", "large", "extra_large"]
-# RUNS = ["extra_small"]
-if __name__ == "__main__":
-    torch.manual_seed(1337)
+# RUNS = ["starter", "extra_small", "small", "medium", "large", "extra_large"]
+# RUNS = ["medium_block32", "medium_block64", "medium_block128"]
+# RUNS = ["medium_block512", "lr_1e-3", "lr_1e-4"]
+# RUNS = ["m_b512_lr_1e-3"]
+# RUNS = ["m_b512_drop_03", "m_b512_drop_01", "m_b512_heads_1", "m_b512_heads_12"]
+RUNS = ["long_m_b512_lr_1e-3", "long_m_b512_drop_01"]
 
+if __name__ == "__main__":
     results = {}
 
     for run_name in RUNS:
